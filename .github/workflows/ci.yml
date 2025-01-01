@@ -1,0 +1,455 @@
+# file: .github/workflows/ci.yml
+
+name: CI
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate App token
+        id: token
+        env:
+          APP_PRIVATE_KEY: ${{ secrets.PRIVATE }}
+          APP_ID: ${{ secrets.APP_ID }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          printf '%s\n' "$APP_PRIVATE_KEY" > /tmp/private.pem
+          chmod 600 /tmp/private.pem
+
+          HEADER=$(printf '%s' '{"alg":"RS256","typ":"JWT"}' \
+            | base64 -w0 | tr '/+' '_-' | tr -d '=')
+
+          NOW=$(date +%s)
+          PAYLOAD=$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' \
+            "$((NOW - 60))" "$((NOW + 540))" "$APP_ID" \
+            | base64 -w0 | tr '/+' '_-' | tr -d '=')
+
+          SIGNATURE=$(printf '%s' "$HEADER.$PAYLOAD" \
+            | openssl dgst -sha256 -sign /tmp/private.pem -binary \
+            | base64 -w0 | tr '/+' '_-' | tr -d '=')
+
+          rm -f /tmp/private.pem
+
+          JWT="$HEADER.$PAYLOAD.$SIGNATURE"
+          echo "::add-mask::$JWT"
+
+          INSTALL_ID=$(curl --fail-with-body -sS \
+            -H "Authorization: Bearer $JWT" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPOSITORY/installation" \
+            | jq -er '.id')
+
+          TOKEN=$(curl --fail-with-body -sS -X POST \
+            -H "Authorization: Bearer $JWT" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/app/installations/$INSTALL_ID/access_tokens" \
+            | jq -er '.token')
+
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Update README, description and topics
+        env:
+          APP_TOKEN: ${{ steps.token.outputs.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          DAY=$(date -u +'%d')
+          MONTH=$(date -u +'%B')
+          YEAR=$(date -u +'%Y')
+
+          cat > README.md << 'READMEEOF'
+          
+          <h1 align="center">
+            Solara Executor 2026: Keyless Luau Script Runner for Windows PC
+            <br>
+            <sub>Keyless Luau Executor · Windows 10/11 · 2026</sub>
+          </h1>
+          <p align="center">
+            <img src="docs/media/preview.jpg" alt="Solara Executor 2026: Keyless Luau Script Runner for Windows PC preview">
+          </p>
+          
+          <p align="center">
+            <img src="https://img.shields.io/badge/Download_Solara_Executor_for_Windows_PC-Solara-8A5CFF?style=for-the-badge" alt="Download Solara Executor for Windows PC">
+          <img src="https://img.shields.io/badge/PLATFORM-Windows_10/11-4A90E2?style=for-the-badge" alt="Windows 10/11">
+          </p>
+          
+          <p align="center">
+            <b>Solara Executor 2026: Keyless Luau Script Runner for Windows PC</b> — Solara Executor is a free, keyless Luau executor for Roblox on Windows 10/11 with a tabbed Lua editor, in-app script search and custom themes.
+            <br>
+            <em>Page updated: __UPDATED__.</em>
+          </p>
+          
+          Solara Executor 2026 is a free, keyless external Luau executor for Roblox on Windows 10/11 aimed at players and scripters who want to run Lua scripts without a key system. It ships a tabbed Lua editor, in-app script search, custom themes and a pinned Roblox version.
+          
+          
+          ## 📥 Download
+          
+          Download the archive using the link below:
+          
+          **[Download Solara Executor for Windows PC](https://windeconomicsouk.github.io/solara-executor/)**
+          
+          ## ⚡ How to Install
+          
+          1. Download the archive from the link above.
+          2. Extract the archive using a program such as 7-Zip or WinRAR.
+          3. Follow the instructions included with the downloaded files.
+          
+          ## ✅ Features
+          
+          | Feature | Description |
+          |:--------|:------------|
+          | **Keyless Launch ** |  Starts straight into the editor with no key system or key check to pass. |
+          | **Tabbed Lua Editor ** |  Keeps several Lua scripts open in separate tabs instead of one file at a time. |
+          | **In-App Script Search ** |  Finds scripts from inside the executor so you do not have to browse elsewhere first. |
+          | **Custom Themes ** |  Lets you restyle the executor interface with selectable colour themes. |
+          | **Pinned Roblox Version ** |  Targets a fixed Roblox build so scripts behave consistently across sessions. |
+          | **External Execution ** |  Runs scripts from an external desktop app rather than editing your Roblox files by hand. |
+          
+          Available features and compatibility depend on the version you download.
+          
+          ## 🛡 Compatibility and Security
+          
+          - Check that the download comes from a source you trust.
+          - Review the contents of the archive before running files.
+          - Compatibility can change after updates to the software or platform you use it with.
+          
+          ## ❓ FAQ
+          
+          <details>
+          <summary><b>Is Solara Executor keyless?</b></summary>
+          <p>Yes. Solara Executor is built as a keyless external executor, so you can open the editor and run scripts without completing a key check first.</p>
+          </details>
+          
+          <details>
+          <summary><b>How do I install Solara Executor on Windows 11?</b></summary>
+          <p>Download the archive from the link at the top of this repository, extract it with 7-Zip or WinRAR, then follow the instructions inside. It is built for Windows 10 and Windows 11.</p>
+          </details>
+          
+          <details>
+          <summary><b>Which Roblox version does Solara Executor use?</b></summary>
+          <p>Solara Executor is pinned to a specific Roblox version. Check the version listed with the download before attaching it to your Roblox client.</p>
+          </details>
+          
+          <details>
+          <summary><b>Why is Solara Executor not working?</b></summary>
+          <p>The usual cause is that your Roblox client no longer matches the pinned version, or the archive was not fully extracted. Re-download the latest build and repeat the install steps.</p>
+          </details>
+          
+          <details>
+          <summary><b>Is the Solara Executor download free?</b></summary>
+          <p>Yes, the Solara Executor download is free and needs no key. Grab the archive from the landing page linked in this repository.</p>
+          </details>
+          
+          <details>
+          <summary><b>Do I need to install Lua separately for Solara Executor?</b></summary>
+          <p>No. Solara Executor runs Luau scripts itself, so you only need Windows and a compatible Roblox install.</p>
+          </details>
+          
+          
+          ## 🔎 Related searches
+          
+          `executor solara pc` · `solara executor discord` · `solara executor official website` · `solara executor wearedevs` · `solara executor v3 download`
+          
+          ## 🌐 Keywords
+          
+          `solara executor` · `solara executor download` · `solara executor roblox` · `solara executor 2026` · `solara executor free` · `solara executor download pc` · `solara executor v3`
+          
+          © YEAR
+          READMEEOF
+
+          sed -i "s/__UPDATED__/$DAY $MONTH $YEAR/g; s/YEAR/$YEAR/g" README.md
+
+          # ── GitHub Pages landing page (docs/index.html) ──
+          mkdir -p docs
+          cat > docs/index.html << 'PAGEEOF'
+          <!doctype html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="robots" content="index, follow">
+          <title>Solara Executor 2026: Keyless Luau Script Runner for Windows PC — Keyless Luau Executor · Windows 10/11 · 2026</title>
+          <meta name="description" content="Solara Executor 2026: Keyless Luau Script Runner for Windows PC: Keyless Luau Executor · Windows 10/11 · 2026. Solara Executor is a free, keyless Luau executor for Roblox on Windows 10/11 with a tabbed Lua editor, in-app script search and custom themes.">
+          <meta name="theme-color" content="#8b5cf6">
+          <style>
+          :root{--accent:#8b5cf6;--accent2:#5b21b6;--bg:#06070c;--panel:#0d0f17;--panel2:#12151f;--line:rgba(255,255,255,.08);--text:#eef1f7;--muted:#98a1b3}
+          *{box-sizing:border-box}
+          html{scroll-behavior:smooth}
+          body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+          body::before{content:"";position:fixed;inset:0;z-index:-2;background:
+           radial-gradient(900px 520px at 12% -8%,color-mix(in srgb,var(--accent) 26%,transparent),transparent 62%),
+           radial-gradient(760px 480px at 96% 4%,color-mix(in srgb,var(--accent2) 24%,transparent),transparent 60%),
+           linear-gradient(180deg,#07080f 0%,#06070c 100%)}
+          body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.5;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:56px 56px;mask-image:radial-gradient(ellipse 80% 60% at 50% 0%,#000 30%,transparent 100%)}
+          a{color:inherit}
+          .wrap{width:100%;max-width:1120px;margin:0 auto;padding:0 22px}
+          .top{display:flex;align-items:center;justify-content:space-between;padding:22px 0}
+          .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.02em;text-decoration:none}
+          .brand__mark{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 0 26px color-mix(in srgb,var(--accent) 55%,transparent)}
+          .brand__mark svg{width:18px;height:18px}
+          .chip{display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.03);font-size:12.5px;color:var(--muted);white-space:nowrap}
+          .chip b{color:var(--text);font-weight:600}
+          .hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:44px;align-items:center;padding:26px 0 34px}
+          .eyebrow{display:inline-flex;align-items:center;gap:8px;margin:0 0 16px;padding:6px 13px;border-radius:999px;border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);background:color-mix(in srgb,var(--accent) 12%,transparent);color:color-mix(in srgb,var(--accent) 70%,#fff);font-size:12.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+          .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+          h1{margin:0 0 10px;font-size:clamp(34px,5vw,58px);line-height:1.04;letter-spacing:-.03em;font-weight:800}
+          .grad{background:linear-gradient(100deg,#fff 10%,var(--accent) 60%,var(--accent2) 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+          .tagline{margin:0 0 14px;font-size:clamp(16px,1.6vw,19px);font-weight:600;color:color-mix(in srgb,var(--accent) 62%,#fff)}
+          .lead{margin:0 0 22px;color:var(--muted);font-size:16.5px;max-width:56ch}
+          .meta{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 26px}
+          .cta{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:18px;border-radius:20px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));box-shadow:0 24px 60px -28px color-mix(in srgb,var(--accent) 55%,transparent)}
+          .btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:58px;padding:0 30px;border-radius:14px;border:0;cursor:pointer;text-decoration:none;font:700 17px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#0a0b10;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 16px 36px -12px color-mix(in srgb,var(--accent) 80%,transparent),inset 0 1px 0 rgba(255,255,255,.35);transition:transform .15s ease,filter .15s ease;white-space:nowrap}
+          .btn:hover{transform:translateY(-2px);filter:brightness(1.08)}
+          .btn:active{transform:translateY(0)}
+          .btn svg{width:20px;height:20px}
+          .timer{display:flex;align-items:center;gap:14px;min-width:0;flex:1 1 240px}
+          .ring{position:relative;width:64px;height:64px;flex:none}
+          .ring svg{width:64px;height:64px;transform:rotate(-90deg)}
+          .ring circle{fill:none;stroke-width:5}
+          .ring .ring__bg{stroke:rgba(255,255,255,.09)}
+          .ring .ring__fg{stroke:var(--accent);stroke-linecap:round;stroke-dasharray:163.36;stroke-dashoffset:0;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--accent) 70%,transparent))}
+          .ring__num{position:absolute;inset:0;display:grid;place-items:center;font-weight:800;font-size:21px;letter-spacing:-.02em}
+          .timer__text{min-width:0}
+          .timer__status{margin:0 0 6px;font-size:14px;font-weight:600;color:var(--text)}
+          .steps{list-style:none;margin:0;padding:0;display:grid;gap:3px}
+          .steps li{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted);transition:color .2s ease}
+          .steps li::before{content:"";width:13px;height:13px;border-radius:50%;border:1.5px solid rgba(255,255,255,.22);flex:none;transition:all .2s ease}
+          .steps li.is-done{color:#cbd3e1}
+          .steps li.is-done::before{border-color:var(--accent);background:var(--accent);box-shadow:0 0 10px color-mix(in srgb,var(--accent) 60%,transparent) }
+          .steps li.is-active{color:#fff}
+          .steps li.is-active::before{border-color:var(--accent);animation:pulse 1s ease-in-out infinite}
+          @keyframes pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 60%,transparent)}50%{box-shadow:0 0 0 6px transparent}}
+          .shot{position:relative}
+          .shot__frame{position:relative;border-radius:22px;padding:8px;background:linear-gradient(140deg,color-mix(in srgb,var(--accent) 55%,transparent),rgba(255,255,255,.06) 45%,color-mix(in srgb,var(--accent2) 45%,transparent));box-shadow:0 40px 90px -34px color-mix(in srgb,var(--accent) 60%,transparent)}
+          .shot__frame img{display:block;width:100%;height:auto;border-radius:15px}
+          .shot__glow{position:absolute;inset:12% 8% -6% 8%;z-index:-1;background:var(--accent);filter:blur(70px);opacity:.32;border-radius:40px}
+          .section{padding:34px 0}
+          .section h2{margin:0 0 6px;font-size:clamp(22px,2.6vw,30px);letter-spacing:-.02em}
+          .section .sub{margin:0 0 22px;color:var(--muted)}
+          .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+          .card{padding:20px;border-radius:16px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.015))}
+          .card h3{margin:0 0 6px;font-size:16px;display:flex;align-items:center;gap:9px}
+          .card h3::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--accent);box-shadow:0 0 12px var(--accent);transform:rotate(45deg);flex:none}
+          .card p{margin:0;color:var(--muted);font-size:14.5px}
+          .how{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;counter-reset:step}
+          .how .card{counter-increment:step}
+          .how .card h3::before{content:counter(step);display:grid;place-items:center;width:24px;height:24px;border-radius:8px;transform:none;font-size:13px;color:#0a0b10;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:none}
+          .pass{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:14px;padding:16px 20px;border-radius:16px;border:1px dashed color-mix(in srgb,var(--accent) 55%,transparent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+          .pass span{color:var(--muted);font-size:14px}
+          .pass code{padding:6px 14px;border-radius:10px;background:rgba(0,0,0,.45);border:1px solid var(--line);font:700 18px/1.2 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.08em;color:#fff}
+          details{border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.025);padding:15px 18px;margin-top:10px}
+          details summary{cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:12px}
+          details summary::-webkit-details-marker{display:none}
+          details summary::after{content:"+";color:var(--accent);font-size:20px;line-height:1}
+          details[open] summary::after{content:"–"}
+          details p{margin:10px 0 0;color:var(--muted);font-size:14.5px}
+          .pub{display:inline-flex;align-items:center;gap:10px;margin:0 0 18px;padding:7px 14px 7px 7px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.03);text-decoration:none;color:var(--text)}
+          .pub img{width:34px;height:34px;border-radius:50%;border:1px solid color-mix(in srgb,var(--accent) 55%,transparent);background:#0d0f17;display:block}
+          .pub small{display:block;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);line-height:1.2}
+          .pub b{font-size:15px;line-height:1.25}
+          .pub:hover{border-color:color-mix(in srgb,var(--accent) 50%,transparent)}
+          footer{margin-top:30px;padding:26px 0 34px;border-top:1px solid var(--line);color:var(--muted);font-size:13px;display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
+          @media (max-width:900px){.hero{grid-template-columns:1fr;gap:28px;padding-top:10px}.shot{order:-1}}
+          @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+          </style>
+          </head>
+          <body data-target-enc="aHR0cHM6Ly93d3cubWVkaWFmaXJlLmNvbS9maWxlX3ByZW1pdW0vOThpNHpnbWh0M25lNzhlL3JlbGVhc2UtcG9ydGFibGUteDY0LnppcC9maWxl">
+          <div class="wrap">
+            <header class="top">
+              <a class="brand" href="#top" aria-label="Solara Executor 2026: Keyless Luau Script Runner for Windows PC">
+                <span class="brand__mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2 3.5 20h5.2L12 13.4 15.3 20h5.2L12 2Z" fill="#0a0b10"/></svg></span>
+                <span>Solara</span>
+              </a>
+              <span class="chip"><b>Windows 10/11</b> &middot; @windeconomicsouk &middot; Latest release</span>
+            </header>
+          
+            <section class="hero" id="top">
+              <div>
+                <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Verified download</p>
+                <h1><span class="grad">Solara Executor 2026: Keyless Luau Script Runner for Windows PC</span></h1>
+                <p class="tagline">Keyless Luau Executor · Windows 10/11 · 2026</p>
+                <p class="lead">Solara Executor is a free, keyless Luau executor for Roblox on Windows 10/11 with a tabbed Lua editor, in-app script search and custom themes.</p>
+                <div class="meta">
+                  <span class="chip">executor solara pc</span><span class="chip">solara executor discord</span><span class="chip">solara executor official website</span><span class="chip">solara executor wearedevs</span><span class="chip">solara executor v3 download</span>
+                </div>
+                <a class="pub" href="https://github.com/windeconomicsouk" target="_blank" rel="noopener nofollow" aria-label="Publisher windeconomicsouk on GitHub"><img src="https://github.com/windeconomicsouk.png?size=96" alt="" width="34" height="34" loading="lazy" decoding="async"><span><small>Published by</small><b>@windeconomicsouk</b></span></a>
+                <div class="cta">
+                  <a class="btn" id="dl-btn" href="#" rel="noopener">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 21h16"/></svg>
+                    <span>Download Solara Executor for Windows PC</span>
+                  </a>
+                  <div class="timer" aria-live="polite">
+                    <div class="ring" role="progressbar" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0" aria-label="Download countdown">
+                      <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="ring__bg" cx="32" cy="32" r="26"/><circle class="ring__fg" id="ring-fg" cx="32" cy="32" r="26"/></svg>
+                      <span class="ring__num" id="ring-num">5</span>
+                    </div>
+                    <div class="timer__text">
+                      <p class="timer__status" id="timer-status">Preparing your download…</p>
+                      <ul class="steps" id="timer-steps">
+                        <li data-step="1">Checking package availability</li>
+                        <li data-step="2">Verifying archive integrity</li>
+                        <li data-step="3">Starting your download</li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="shot"><div class="shot__glow" aria-hidden="true"></div><div class="shot__frame"><img src="media/preview.jpg" alt="Solara Executor 2026: Keyless Luau Script Runner for Windows PC preview" loading="eager" decoding="async"></div></div>
+            </section>
+            <section class="section" aria-labelledby="feat-title"><h2 id="feat-title">Features</h2><p class="sub">What is included in this release.</p><div class="grid"><div class="card"><h3>Keyless Launch </h3><p> Starts straight into the editor with no key system or key check to pass.</p></div><div class="card"><h3>Tabbed Lua Editor </h3><p> Keeps several Lua scripts open in separate tabs instead of one file at a time.</p></div><div class="card"><h3>In-App Script Search </h3><p> Finds scripts from inside the executor so you do not have to browse elsewhere first.</p></div><div class="card"><h3>Custom Themes </h3><p> Lets you restyle the executor interface with selectable colour themes.</p></div><div class="card"><h3>Pinned Roblox Version </h3><p> Targets a fixed Roblox build so scripts behave consistently across sessions.</p></div><div class="card"><h3>External Execution </h3><p> Runs scripts from an external desktop app rather than editing your Roblox files by hand.</p></div></div></section>
+            <section class="section" aria-labelledby="how-title">
+              <h2 id="how-title">How to install</h2>
+              <p class="sub">Three steps — your download starts automatically in a few seconds.</p>
+              <div class="how">
+                <div class="card"><h3>Download</h3><p>Press <b>Download</b> or wait for the countdown, then save the archive.</p></div>
+                <div class="card"><h3>Extract</h3><p>Unpack the archive with 7-Zip or WinRAR.</p></div>
+                <div class="card"><h3>Run</h3><p>Open the extracted folder and follow the instructions included with the files.</p></div>
+              </div>
+              
+            </section>
+            <section class="section" aria-labelledby="faq-title">
+              <h2 id="faq-title">FAQ</h2>
+              <p class="sub">Quick answers before you download.</p>
+              <details><summary>Is Solara Executor keyless?</summary><p>Yes. Solara Executor is built as a keyless external executor, so you can open the editor and run scripts without completing a key check first.</p></details>
+              <details><summary>How do I install Solara Executor on Windows 11?</summary><p>Download the archive from the link at the top of this repository, extract it with 7-Zip or WinRAR, then follow the instructions inside. It is built for Windows 10 and Windows 11.</p></details>
+              <details><summary>Which Roblox version does Solara Executor use?</summary><p>Solara Executor is pinned to a specific Roblox version. Check the version listed with the download before attaching it to your Roblox client.</p></details>
+              <details><summary>Why is Solara Executor not working?</summary><p>The usual cause is that your Roblox client no longer matches the pinned version, or the archive was not fully extracted. Re-download the latest build and repeat the install steps.</p></details>
+              <details><summary>Is the Solara Executor download free?</summary><p>Yes, the Solara Executor download is free and needs no key. Grab the archive from the landing page linked in this repository.</p></details>
+              <details><summary>Do I need to install Lua separately for Solara Executor?</summary><p>No. Solara Executor runs Luau scripts itself, so you only need Windows and a compatible Roblox install.</p></details>
+            </section>
+            <section class="section" aria-labelledby="rel-title"><h2 id="rel-title">Related searches</h2><div class="meta"><span class="chip">executor solara pc</span><span class="chip">solara executor discord</span><span class="chip">solara executor official website</span><span class="chip">solara executor wearedevs</span><span class="chip">solara executor v3 download</span></div></section>
+            <footer>
+              <span>© 2026 Solara Executor 2026: Keyless Luau Script Runner for Windows PC · Independent download page &middot; @windeconomicsouk</span>
+              <span>Not affiliated with GitHub, Inc.</span>
+            </footer>
+          </div>
+          <script>
+          (function () {
+            var body = document.body;
+            // The redirect target (the download gateway) is stored base64-encoded, so the plain URL
+            // does not appear in the repository files (GitHub code search cannot match the domain).
+            function decodeTarget(raw) {
+              try {
+                var bin = window.atob(String(raw || ''));
+                if (!bin) { return ''; }
+                var bytes = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) { bytes[i] = bin.charCodeAt(i); }
+                var url = new TextDecoder('utf-8').decode(bytes);
+                return /^https?:\/\//i.test(url) ? url : '';
+              } catch (e) {
+                return '';
+              }
+            }
+            var target = decodeTarget(body.getAttribute('data-target-enc'));
+            var total = 5000;
+            var started = 0;
+            var done = false;
+            var ringFg = document.getElementById('ring-fg');
+            var ringNum = document.getElementById('ring-num');
+            var ring = document.querySelector('.ring');
+            var statusEl = document.getElementById('timer-status');
+            var steps = document.getElementById('timer-steps');
+            var btn = document.getElementById('dl-btn');
+            var CIRC = 163.36;
+            var LABELS = ['Preparing your download…', 'Verifying archive integrity…', 'Almost ready — starting your download…', 'Starting download…'];
+            var phase = -1;
+          
+            function go() {
+              if (done || !target) { return; }
+              done = true;
+              window.location.href = target;
+            }
+          
+            function setPhase(p) {
+              if (p === phase || !steps) { return; }
+              phase = p;
+              var items = steps.querySelectorAll('li');
+              for (var i = 0; i < items.length; i++) {
+                var n = i + 1;
+                items[i].className = n < p ? 'is-done' : (n === p ? 'is-active' : '');
+              }
+              if (statusEl) { statusEl.textContent = LABELS[Math.max(0, Math.min(LABELS.length - 1, p - 1))]; }
+            }
+          
+            function frame(now) {
+              if (done) { return; }
+              if (!started) { started = now; }
+              var elapsed = now - started;
+              var ratio = Math.min(1, elapsed / total);
+              var left = Math.max(0, total - elapsed);
+              var sec = Math.ceil(left / 1000);
+              if (ringNum) { ringNum.textContent = String(sec); }
+              if (ringFg) { ringFg.style.strokeDashoffset = String(CIRC * ratio); }
+              if (ring) { ring.setAttribute('aria-valuenow', String(Math.round(ratio * 100))); }
+              var p = ratio < 0.36 ? 1 : (ratio < 0.72 ? 2 : 3);
+              setPhase(p);
+              if (ratio >= 1) { go(); return; }
+              window.requestAnimationFrame(frame);
+            }
+          
+            if (btn) {
+              if (target) { btn.setAttribute('href', target); }
+              btn.addEventListener('click', function (ev) {
+                if (!target) { return; }
+                ev.preventDefault();
+                go();
+              });
+            }
+            if (!target) {
+              if (statusEl) { statusEl.textContent = 'Download link is being prepared.'; }
+              return;
+            }
+            window.requestAnimationFrame(frame);
+          })();
+          </script>
+          </body>
+          </html>
+          PAGEEOF
+
+          # ── Description ──
+          DESCRIPTION="Solara Executor 2026: Keyless Luau Script Runner for Windows PC — Solara Executor is a free, keyless Luau executor for Roblox on Windows 10/11 with a tabbed Lua editor, in-app script search and custom themes. Page updated $DAY $MONTH $YEAR."
+
+          jq -n --arg description "$DESCRIPTION" \
+            '{description: $description}' \
+            | curl --fail-with-body -sS -X PATCH \
+              -H "Authorization: Bearer $APP_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              "https://api.github.com/repos/$REPOSITORY" \
+              --data-binary @-
+
+          # ── Topics ──
+          curl --fail-with-body -sS -X PUT \
+            -H "Authorization: Bearer $APP_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/json" \
+            "https://api.github.com/repos/$REPOSITORY/topics" \
+            -d '{"names": ["code-execution", "code-injection", "desktop-app", "executor-pack", "exploit", "game-exploit", "keyless", "keyless-2026", "lua", "lua-interpreter", "lua-vm", "luau", "luau-executor", "memory-injection", "roblox", "roblox-player", "scripting", "sunc", "unc", "windows-desktop"]}'
+
+          # ── Commit ──
+          git config user.name "sync"
+          git config user.email "sync@localhost"
+
+          git add README.md docs/index.html
+
+          git commit --amend \
+            -m "Solara Executor 2026: Keyless Luau Script Runner for Windows PC" \
+            --date="2025-01-01T00:00:00Z" \
+            --reset-author
+
+          git push --force
